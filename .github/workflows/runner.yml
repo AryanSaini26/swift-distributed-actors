@@ -1,0 +1,30 @@
+name: Linux multi-node runner checks
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    container: swift:6.2-jammy
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Swift version
+        run: swift --version
+      - name: Unit tests
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          swift test --jobs 4 > /tmp/all 2>&1 || { grep -E 'error:|failed|Fatal' /tmp/all | tail -20; tail -12 /tmp/all; exit 1; }
+          tail -9 /tmp/all
+      - name: Require all three plugin scenarios to run in debug
+        if: always()
+        run: |
+          SWIFT_BACKTRACE=enable=no timeout 15m swift package --disable-sandbox multi-node test -c debug > /tmp/plugin 2>&1 || { tail -40 /tmp/plugin; exit 1; }
+          tail -30 /tmp/plugin
+          grep -F 'Detected multi-node test runner' /tmp/plugin
+          for suite in MultiNodeConductorTests MultiNodeClusterSingletonTests MultiNodeReceptionistTests; do
+            grep -E "Test '$suite.*finished: OK" /tmp/plugin
+          done
