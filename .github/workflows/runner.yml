@@ -45,6 +45,6 @@ jobs:
         run: |
           swift build --product MultiNodeTestKitRunner --jobs 4 > /tmp/build 2>&1 || { grep -E 'error:|While |Please submit|Stack dump|Assertion|compiler version' /tmp/build | tail -22 | cut -c1-380; tail -6 /tmp/build; exit 1; }
           tail -5 /tmp/build
-          timeout 15m stdbuf -oL "$PWD/.build/debug/MultiNodeTestKitRunner" test > /tmp/cluster 2>&1 || { grep -Ei 'failed|error:|timeout|unexpected' /tmp/cluster | tail -24 | cut -c1-360; tail -30 /tmp/cluster; exit 1; }
+          SWIFT_BACKTRACE=enable=no timeout 15m stdbuf -oL "$PWD/.build/debug/MultiNodeTestKitRunner" test > /tmp/cluster 2>&1 || { grep -Ei 'Fatal|Precondition|error:|timed out|unexpected|failed' /tmp/cluster | head -28 | cut -c1-360; tail -40 /tmp/cluster; exit 1; }
           tail -65 /tmp/cluster
           grep -c 'test passed' /tmp/cluster
