@@ -1,0 +1,45 @@
+name: Verify optimized cluster builds
+on: [push]
+permissions:
+  contents: read
+jobs:
+  cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: 6.2-jammy
+            mode: release
+            source: patch
+          - image: 6.3-noble
+            mode: release
+            source: patch
+          - image: 6.2-jammy
+            mode: release
+            source: upstream
+    container: swift:${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Run multi-node tests with explicit exit code
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ "${{ matrix.source }}" = upstream ]; then git checkout 92a419e58e48fa020fd2f4f344d623962b52e43f; fi
+          swift --version
+          if [ "${{ matrix.source }}" = upstream ]; then
+            timeout 20m swift package --disable-sandbox multi-node test > /tmp/original 2>&1 || { tail -35 /tmp/original; exit 1; }
+            if ! grep -F 'Detected multi-node test runner' /tmp/original; then
+              grep -E 'error:|While |Please submit|Stack dump|Assertion|compiler version' /tmp/original | tail -24 | cut -c1-380
+              exit 1
+            fi
+            tail -25 /tmp/original
+            exit 0
+          fi
+          swift build --product MultiNodeTestKitRunner -c release --jobs 4 -Xswiftc -enable-testing > /tmp/build 2>&1 || { grep -E 'error:|While |Please submit|Stack dump|Assertion|compiler version' /tmp/build | tail -20 | cut -c1-380; tail -8 /tmp/build; exit 1; }
+          tail -5 /tmp/build
+          timeout 15m .build/release/MultiNodeTestKitRunner test > /tmp/cluster 2>&1 || { tail -55 /tmp/cluster; exit 1; }
+          tail -35 /tmp/cluster
