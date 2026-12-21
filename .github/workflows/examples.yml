@@ -1,0 +1,21 @@
+name: Cluster sample
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container: swift:6.2-jammy
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Swift version
+        run: swift --version
+      - name: Run dining philosophers
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          swift run --package-path Samples --jobs 4 SampleDiningPhilosophers > /tmp/sample 2>&1 || { tail -45 /tmp/sample; exit 1; }
+          tail -12 /tmp/sample
