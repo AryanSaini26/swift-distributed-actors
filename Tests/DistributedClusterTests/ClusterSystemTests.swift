@@ -12,6 +12,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+import DistributedActorsConcurrencyHelpers
 import DistributedActorsTestKit
 import Foundation
 import XCTest

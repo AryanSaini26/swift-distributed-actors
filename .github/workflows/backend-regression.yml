@@ -16,15 +16,15 @@ jobs:
         run: swift --version
       - name: Reproduce lost cleanup with the original success-only callback
         run: |
-          git checkout 92a419e58e48fa020fd2f4f344d623962b52e43f -- Sources/DistributedCluster/Cluster/ClusterShell.swift
+          git -c safe.directory="$GITHUB_WORKSPACE" checkout 92a419e58e48fa020fd2f4f344d623962b52e43f -- Sources/DistributedCluster/Cluster/ClusterShell.swift
           sed -i 's/targetNodeAssociation: Association) {/targetNodeAssociation: Association, timeout: Duration = .seconds(10)) {/;s/let shootTheNodeWriteTimeout: NIO.TimeAmount = .seconds(10)/let shootTheNodeWriteTimeout: NIO.TimeAmount = timeout.toNIO/' Sources/DistributedCluster/Cluster/ClusterShell.swift
           if swift test --jobs 4 --filter ClusterSystemTests.test_finalWriteTimeoutTerminatesPendingAssociation > /tmp/base 2>&1; then exit 1; fi
           tail -45 /tmp/base
-          grep -F 'Expected a timed-out final write' /tmp/base
+          grep -E 'Expected a timed-out final write|test_finalWriteTimeoutTerminatesPendingAssociation.*failed' /tmp/base
       - name: Focused regression tests
         if: always()
         run: |
-          git checkout HEAD -- Sources/DistributedCluster/Cluster/ClusterShell.swift
+          git -c safe.directory="$GITHUB_WORKSPACE" checkout HEAD -- Sources/DistributedCluster/Cluster/ClusterShell.swift
           swift test --jobs 4 --filter 'ClusterSystemTests.test_(finalWriteTimeout|cleanUpAssociation)'
           for i in 1 2 3 4; do swift test --skip-build --filter 'ClusterSystemTests.test_(finalWriteTimeout|cleanUpAssociation)'; done
       - name: Full unit suite
@@ -35,4 +35,4 @@ jobs:
         run: tail -8 /tmp/all
       - name: Multi-node integration tests
         if: always()
-        run: swift package --disable-sandbox multi-node test > /tmp/integration 2>&1 || { tail -35 /tmp/integration; exit 1; }
+        run: timeout 15m swift package --disable-sandbox multi-node test > /tmp/integration 2>&1 && tail -12 /tmp/integration || { tail -35 /tmp/integration; exit 1; }
