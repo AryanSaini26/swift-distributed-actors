@@ -1,0 +1,50 @@
+name: Linux cluster suite
+on: [push]
+permissions:
+  contents: read
+jobs:
+  cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: 6.2-jammy
+            cluster: patch
+          - image: 6.3-noble
+            cluster: patch
+          - image: 6.2-jammy
+            cluster: original
+    container: swift:${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check Foundation.Process on this toolchain
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          swift --version
+          cat > /tmp/process.swift <<'EOF'
+          import class Foundation.Process
+          print(Process.self)
+          #if canImport(Foundation.Process)
+          print("guard enabled")
+          #else
+          print("guard disabled")
+          #endif
+          EOF
+          swift /tmp/process.swift > /tmp/guard
+          cat /tmp/guard
+          if [ "${{ matrix.cluster }}" = original ]; then
+            git checkout 92a419e58e48fa020fd2f4f344d623962b52e43f -- Sources/DistributedCluster/Cluster/ClusterShell.swift Tests/DistributedClusterTests/ClusterSystemTests.swift
+          fi
+          git diff --stat 92a419e58e48fa020fd2f4f344d623962b52e43f -- Sources Tests
+      - name: Build and execute the multi-node test binary
+        run: |
+          swift build --product MultiNodeTestKitRunner --jobs 4 > /tmp/build 2>&1 || { grep -E 'error:|While |Please submit|Stack dump|Assertion|compiler version' /tmp/build | tail -22 | cut -c1-380; tail -6 /tmp/build; exit 1; }
+          tail -5 /tmp/build
+          timeout 15m stdbuf -oL "$PWD/.build/debug/MultiNodeTestKitRunner" test > /tmp/cluster 2>&1 || { grep -Ei 'failed|error:|timeout|unexpected' /tmp/cluster | tail -24 | cut -c1-360; tail -30 /tmp/cluster; exit 1; }
+          tail -65 /tmp/cluster
+          grep -c 'test passed' /tmp/cluster
