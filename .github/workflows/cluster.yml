@@ -1,0 +1,36 @@
+name: Verify multi-node runner
+on: [push]
+permissions:
+  contents: read
+jobs:
+  cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: 6.2-jammy
+            mode: debug
+            source: patch
+          - image: 6.3-noble
+            mode: release
+            source: patch
+          - image: 6.2-jammy
+            mode: release
+            source: upstream
+    container: swift:${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Run multi-node tests with explicit exit code
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ "${{ matrix.source }}" = upstream ]; then git checkout 92a419e58e48fa020fd2f4f344d623962b52e43f; fi
+          swift --version
+          swift build --build-tests -c ${{ matrix.mode }} --jobs 4 > /tmp/build 2>&1 || { grep -E 'error:|While |Please submit|failed|Stack dump|Assertion' /tmp/build | tail -35 | cut -c1-380; tail -10 /tmp/build; exit 1; }
+          tail -5 /tmp/build
+          timeout 15m .build/${{ matrix.mode }}/MultiNodeTestKitRunner test > /tmp/cluster 2>&1 || { tail -65 /tmp/cluster; exit 1; }
+          tail -35 /tmp/cluster
