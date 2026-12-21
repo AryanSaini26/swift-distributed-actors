@@ -1,0 +1,38 @@
+name: Regression and full suite
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    container: swift:6.2-jammy
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Swift version
+        run: swift --version
+      - name: Reproduce lost cleanup with the original success-only callback
+        run: |
+          git checkout 92a419e58e48fa020fd2f4f344d623962b52e43f -- Sources/DistributedCluster/Cluster/ClusterShell.swift
+          sed -i 's/targetNodeAssociation: Association) {/targetNodeAssociation: Association, timeout: Duration = .seconds(10)) {/;s/let shootTheNodeWriteTimeout: NIO.TimeAmount = .seconds(10)/let shootTheNodeWriteTimeout: NIO.TimeAmount = timeout.toNIO/' Sources/DistributedCluster/Cluster/ClusterShell.swift
+          if swift test --jobs 4 --filter ClusterSystemTests.test_finalWriteTimeoutTerminatesPendingAssociation > /tmp/base 2>&1; then exit 1; fi
+          tail -45 /tmp/base
+          grep -F 'Expected a timed-out final write' /tmp/base
+      - name: Focused regression tests
+        if: always()
+        run: |
+          git checkout HEAD -- Sources/DistributedCluster/Cluster/ClusterShell.swift
+          swift test --jobs 4 --filter 'ClusterSystemTests.test_(finalWriteTimeout|cleanUpAssociation)'
+          for i in 1 2 3 4; do swift test --skip-build --filter 'ClusterSystemTests.test_(finalWriteTimeout|cleanUpAssociation)'; done
+      - name: Full unit suite
+        if: always()
+        run: swift test --jobs 4 > /tmp/all 2>&1 || { grep -E 'error:|failed|Fatal' /tmp/all | tail -35; tail -25 /tmp/all; exit 1; }
+      - name: Unit totals
+        if: always()
+        run: tail -8 /tmp/all
+      - name: Multi-node integration tests
+        if: always()
+        run: swift package --disable-sandbox multi-node test > /tmp/integration 2>&1 || { tail -35 /tmp/integration; exit 1; }
